@@ -1,0 +1,10 @@
+# Ports are shifted off the defaults so this stack can run alongside
+# personal-dashboard (which owns 8080 and 5432) without a collision.
+server:
+  port: 8090
+
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5433/${DB_NAME:kanban}
+    username: ${DB_USER:kanban}
+    password: ${DB_PASSWORD:kanban}
