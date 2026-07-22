@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-query";
 import { ThemeProvider } from "next-themes";
 import { toast } from "sonner";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { BoardPage } from "@/pages/BoardPage";
@@ -30,7 +31,9 @@ function App() {
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
       <QueryClientProvider client={queryClient}>
         <TooltipProvider delay={300}>
-          <BoardPage />
+          <ErrorBoundary>
+            <BoardPage />
+          </ErrorBoundary>
         </TooltipProvider>
         <Toaster />
       </QueryClientProvider>

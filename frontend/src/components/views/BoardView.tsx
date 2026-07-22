@@ -160,6 +160,20 @@ export function BoardView({
     ? view.columns.find((c) => c.id === activeColumnId)
     : null;
 
+  if (view.columns.length === 0) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
+        <p className="text-sm text-muted-foreground">
+          This board has no columns yet.
+        </p>
+        <Button variant="outline" size="sm" onClick={onAddColumn}>
+          <Plus className="size-4" />
+          Add the first column
+        </Button>
+      </div>
+    );
+  }
+
   return (
     <DndContext
       sensors={sensors}

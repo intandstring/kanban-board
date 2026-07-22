@@ -1,5 +1,5 @@
-import { CalendarDays, Columns3, Table2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { CalendarDays, Columns3, Command, Table2 } from "lucide-react";
+import { useCallback, useMemo, useState } from "react";
 import {
   useAddChecklistItem,
   useBoardTree,
@@ -19,12 +19,14 @@ import {
   useUpdateColumn,
 } from "@/api/board";
 import type { Card } from "@/api/types/board";
+import { CommandPalette } from "@/components/CommandPalette";
 import { FilterBar } from "@/components/FilterBar";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { CardDialog } from "@/components/card/CardDialog";
 import { BoardView } from "@/components/views/BoardView";
 import { CalendarView } from "@/components/views/CalendarView";
 import { TableView } from "@/components/views/TableView";
+import { useHotkey } from "@/hooks/useHotkey";
 import { VIEWS, useViewParam, type ViewName } from "@/hooks/useViewParam";
 import { EMPTY_FILTERS, allCards, filterTree } from "@/lib/filters";
 import { cn } from "@/lib/utils";
@@ -49,6 +51,9 @@ export function BoardPage() {
   // The id, not the card: every mutation refetches the tree and replaces the
   // card objects, and the dialog must show the fresh one.
   const [openCardId, setOpenCardId] = useState<number | null>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+
+  useHotkey("k", useCallback(() => setPaletteOpen((open) => !open), []));
 
   const moveCard = useMoveCard(boardId!);
   const moveColumn = useMoveColumn(boardId!);
@@ -86,6 +91,13 @@ export function BoardPage() {
         <h1 className="text-base font-semibold">{tree.name}</h1>
 
         <div className="flex items-center gap-2">
+          <button
+            onClick={() => setPaletteOpen(true)}
+            className="flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs text-muted-foreground hover:text-foreground"
+          >
+            <Command className="size-3" />K
+          </button>
+
           <nav aria-label="View" className="flex rounded-lg border p-0.5">
             {VIEWS.map((name) => {
               const Icon = VIEW_ICONS[name];
@@ -164,6 +176,15 @@ export function BoardPage() {
           />
         )}
       </main>
+
+      <CommandPalette
+        tree={tree}
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        onOpenCard={(card) => setOpenCardId(card.id)}
+        onCreateCard={(columnId, title) => createCard.mutate({ columnId, title })}
+        onSetView={setView}
+      />
 
       {openCard && (
         <CardDialog

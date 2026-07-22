@@ -4,6 +4,15 @@ A single-user kanban board with three views over the same cards: **board**, **ta
 **calendar**. Spring Boot + PostgreSQL behind a React + TypeScript frontend, shipped as a Docker
 Compose stack.
 
+All three views render from a single `GET /api/boards/{id}`, so switching between them never
+refetches, and a filter set in one still applies in the next. The current view lives in the URL
+(`?view=table`), so it is linkable and survives a reload.
+
+- Drag cards between columns, reorder them, and reorder columns
+- Drag a card onto a day in the calendar to schedule it; undated cards wait in a side rail
+- Filter by text, label, priority, or due window
+- `Cmd-K` / `Ctrl-K` to jump to a card, create one, or switch views
+
 ## Running it
 
 ### First time
