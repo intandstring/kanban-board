@@ -1,17 +1,24 @@
 import { useState } from "react";
 import {
+  useAddChecklistItem,
   useBoardTree,
   useBoards,
   useCardPriorities,
   useCreateCard,
   useCreateColumn,
+  useDeleteCard,
+  useDeleteChecklistItem,
   useDeleteColumn,
   useMoveCard,
   useMoveColumn,
+  useToggleCardLabel,
+  useUpdateCard,
+  useUpdateChecklistItem,
   useUpdateColumn,
 } from "@/api/board";
 import type { Card } from "@/api/types/board";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { CardDialog } from "@/components/card/CardDialog";
 import { BoardView } from "@/components/views/BoardView";
 
 export function BoardPage() {
@@ -23,14 +30,22 @@ export function BoardPage() {
   const { data: tree, isPending } = useBoardTree(boardId);
   const { data: priorities = [] } = useCardPriorities();
 
-  const [openCard, setOpenCard] = useState<Card | null>(null);
+  // The id, not the card: every mutation refetches the tree and replaces the
+  // card objects, and the dialog must show the fresh one.
+  const [openCardId, setOpenCardId] = useState<number | null>(null);
 
   const moveCard = useMoveCard(boardId!);
   const moveColumn = useMoveColumn(boardId!);
   const createCard = useCreateCard(boardId!);
+  const updateCard = useUpdateCard(boardId!);
+  const deleteCard = useDeleteCard(boardId!);
   const createColumn = useCreateColumn(boardId!);
   const updateColumn = useUpdateColumn(boardId!);
   const deleteColumn = useDeleteColumn(boardId!);
+  const toggleLabel = useToggleCardLabel(boardId!);
+  const addChecklistItem = useAddChecklistItem(boardId!);
+  const updateChecklistItem = useUpdateChecklistItem(boardId!);
+  const deleteChecklistItem = useDeleteChecklistItem(boardId!);
 
   if (boardsPending || isPending) {
     return <Shell>Loading…</Shell>;
@@ -39,6 +54,12 @@ export function BoardPage() {
   if (!boardId || !tree) {
     return <Shell>No board yet.</Shell>;
   }
+
+  // Resolved from the tree so it always reflects the latest fetch. A card
+  // deleted out from under the dialog simply closes it.
+  const openCard: Card | undefined = openCardId
+    ? tree.columns.flatMap((column) => column.cards).find((c) => c.id === openCardId)
+    : undefined;
 
   return (
     <div className="flex h-svh flex-col bg-background text-foreground">
@@ -69,12 +90,33 @@ export function BoardPage() {
             })
           }
           onDeleteColumn={(columnId) => deleteColumn.mutate(columnId)}
-          onOpenCard={setOpenCard}
+          onOpenCard={(card) => setOpenCardId(card.id)}
         />
       </main>
 
-      {/* The card dialog arrives in phase 4; opening is wired up already. */}
-      {openCard && null}
+      {openCard && (
+        <CardDialog
+          card={openCard}
+          labels={tree.labels}
+          priorities={priorities}
+          onClose={() => setOpenCardId(null)}
+          onSave={(patch) => updateCard.mutate({ cardId: openCard.id, body: patch })}
+          onDelete={() => {
+            deleteCard.mutate(openCard.id);
+            setOpenCardId(null);
+          }}
+          onToggleLabel={(labelId, attached) =>
+            toggleLabel.mutate({ cardId: openCard.id, labelId, attached })
+          }
+          onAddChecklistItem={(text) =>
+            addChecklistItem.mutate({ cardId: openCard.id, text })
+          }
+          onUpdateChecklistItem={(id, text, done) =>
+            updateChecklistItem.mutate({ id, text, done })
+          }
+          onDeleteChecklistItem={(id) => deleteChecklistItem.mutate(id)}
+        />
+      )}
     </div>
   );
 }

@@ -14,6 +14,7 @@ import type {
   CardMove,
   CardPriority,
   CardUpdate,
+  ChecklistItem,
   Column,
   ColumnCreate,
   ColumnMove,
@@ -216,6 +217,45 @@ export function useMoveColumn(boardId: number) {
         client.setQueryData(boardKeys.tree(boardId), context.previous);
       }
     },
+    onSettled: () => client.invalidateQueries({ queryKey: boardKeys.tree(boardId) }),
+  });
+}
+
+// ---- checklist mutations --------------------------------------------------
+
+/**
+ * Checklist items live inside the board tree, so every one of these just
+ * refetches it. They fire from an open dialog, not from a drag, so the extra
+ * round trip is invisible.
+ */
+export function useAddChecklistItem(boardId: number) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ cardId, text }: { cardId: number; text: string }) =>
+      api<ChecklistItem>(`/api/cards/${cardId}/checklist`, {
+        method: "POST",
+        body: JSON.stringify({ text, done: false }),
+      }),
+    onSettled: () => client.invalidateQueries({ queryKey: boardKeys.tree(boardId) }),
+  });
+}
+
+export function useUpdateChecklistItem(boardId: number) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, text, done }: { id: number; text: string; done: boolean }) =>
+      api<ChecklistItem>(`/api/checklist/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ text, done }),
+      }),
+    onSettled: () => client.invalidateQueries({ queryKey: boardKeys.tree(boardId) }),
+  });
+}
+
+export function useDeleteChecklistItem(boardId: number) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => api<void>(`/api/checklist/${id}`, { method: "DELETE" }),
     onSettled: () => client.invalidateQueries({ queryKey: boardKeys.tree(boardId) }),
   });
 }
