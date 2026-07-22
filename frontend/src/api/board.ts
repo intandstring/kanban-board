@@ -147,6 +147,38 @@ export function useUpdateCard(boardId: number) {
   });
 }
 
+/**
+ * The calendar's drag: changes the due date and nothing else. Optimistic for
+ * the same reason board drags are — the card must land on the day it was
+ * dropped on, immediately.
+ */
+export function useRescheduleCard(boardId: number) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ cardId, dueDate }: { cardId: number; dueDate: string | null }) =>
+      api<Card>(`/api/cards/${cardId}/schedule`, {
+        method: "PATCH",
+        body: JSON.stringify({ dueDate }),
+      }),
+    onMutate: async ({ cardId, dueDate }) => {
+      await client.cancelQueries({ queryKey: boardKeys.tree(boardId) });
+      const previous = patchTree(client, boardId, (tree) =>
+        mapColumns(tree, (column) => ({
+          ...column,
+          cards: column.cards.map((c) => (c.id === cardId ? { ...c, dueDate } : c)),
+        })),
+      );
+      return { previous };
+    },
+    onError: (_error, _variables, context) => {
+      if (context?.previous) {
+        client.setQueryData(boardKeys.tree(boardId), context.previous);
+      }
+    },
+    onSettled: () => client.invalidateQueries({ queryKey: boardKeys.tree(boardId) }),
+  });
+}
+
 export function useDeleteCard(boardId: number) {
   const client = useQueryClient();
   return useMutation({
