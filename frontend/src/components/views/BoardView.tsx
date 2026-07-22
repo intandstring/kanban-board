@@ -6,6 +6,7 @@ import {
   closestCorners,
   useSensor,
   useSensors,
+  type CollisionDetection,
   type DragEndEvent,
   type DragOverEvent,
   type DragStartEvent,
@@ -16,7 +17,7 @@ import {
   sortableKeyboardCoordinates,
 } from "@dnd-kit/sortable";
 import { Plus } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { BoardTree, Card, CardPriority } from "@/api/types/board";
 import { BoardColumn } from "@/components/board/BoardColumn";
 import { CardTile } from "@/components/board/CardTile";
@@ -64,9 +65,46 @@ export function BoardView({
   const [preview, setPreview] = useState<BoardTree | null>(null);
   const [activeCard, setActiveCard] = useState<Card | null>(null);
   const [activeColumnId, setActiveColumnId] = useState<number | null>(null);
+  const awaitingCommit = useRef(false);
 
   // What the user sees: the in-flight arrangement if dragging, else the truth.
   const view = preview ?? tree;
+
+  /**
+   * Hold the preview past the drop, until the tree reflects the move.
+   *
+   * The optimistic cache write happens inside the mutation's onMutate, which is
+   * async — it awaits cancelQueries first. Dropping the preview on release
+   * therefore rendered the *old* arrangement for a frame or two before the new
+   * one landed, which looked like the card snapping back and then jumping over.
+   * Any change to `tree` means the write (or a rollback, or a refetch) has
+   * arrived and the preview has nothing left to say.
+   */
+  useEffect(() => {
+    if (!awaitingCommit.current) return;
+    awaitingCommit.current = false;
+    setPreview(null);
+  }, [tree]);
+
+  /**
+   * A dragged column travels with the pointer, and so do its cards — which
+   * means its own children are always the nearest collision and a reorder could
+   * never resolve to anywhere else. For a column drag, consider only the *other*
+   * columns; card drags keep the default behaviour.
+   */
+  const collisionDetection = useCallback<CollisionDetection>((args) => {
+    const active = args.active.data.current;
+    if (active?.type !== "column") return closestCorners(args);
+
+    return closestCorners({
+      ...args,
+      droppableContainers: args.droppableContainers.filter(
+        (container) =>
+          container.data.current?.type === "column" &&
+          container.data.current?.columnId !== active.columnId,
+      ),
+    });
+  }, []);
 
   const sensors = useSensors(
     // A few pixels of travel before a drag starts, so clicking a card to open
@@ -91,9 +129,16 @@ export function BoardView({
     const activeData = active.data.current;
     const overData = over.data.current;
 
+    // Every draggable and droppable here carries the column it belongs to, so a
+    // column drag can resolve whatever it is hovering — another column, a
+    // column's card area, or one of its cards — to a single target column.
+    // Requiring the pointer to be over the column element itself made column
+    // reordering fail almost everywhere, since a column is mostly cards.
+    const overColumnId = overData?.columnId as number | undefined;
+
     if (activeData?.type === "column") {
-      if (overData?.type !== "column") return;
-      const targetIndex = preview.columns.findIndex((c) => c.id === overData.columnId);
+      if (overColumnId == null) return;
+      const targetIndex = preview.columns.findIndex((c) => c.id === overColumnId);
       if (targetIndex < 0) return;
       setPreview(placeColumnAt(preview, activeData.columnId as number, targetIndex));
       return;
@@ -101,8 +146,10 @@ export function BoardView({
 
     const cardId = active.id as number;
 
-    // Dropped onto the empty area of a column: append.
-    if (overData?.type === "column-drop") {
+    // Over a column rather than one of its cards — its empty area, its header,
+    // or its padding. All of them mean "put it in this column", appended.
+    // Without the "column" case a drop on a header silently does nothing.
+    if (overData?.type === "column-drop" || overData?.type === "column") {
       const columnId = overData.columnId as number;
       const column = preview.columns.find((c) => c.id === columnId);
       if (!column || column.cards.some((c) => c.id === cardId)) return;
@@ -126,33 +173,42 @@ export function BoardView({
     const arrangement = preview;
     const activeData = active.data.current;
 
-    setPreview(null);
     setActiveCard(null);
     setActiveColumnId(null);
-    if (!arrangement) return;
+
+    // Nothing to commit: drop the preview now rather than waiting for a tree
+    // change that will never come.
+    const settle = () => {
+      awaitingCommit.current = false;
+      setPreview(null);
+    };
+
+    if (!arrangement) return settle();
 
     if (activeData?.type === "column") {
       const columnId = activeData.columnId as number;
       const index = arrangement.columns.findIndex((c) => c.id === columnId);
-      if (index < 0) return;
-      const { beforeId, afterId } = neighboursAt(arrangement.columns, index, columnId);
-      // Nothing actually changed — don't spend a request on it.
       const original = tree.columns.findIndex((c) => c.id === columnId);
-      if (index !== original) onMoveColumn(columnId, beforeId, afterId);
+      // Unchanged — don't spend a request on it.
+      if (index < 0 || index === original) return settle();
+
+      const { beforeId, afterId } = neighboursAt(arrangement.columns, index, columnId);
+      awaitingCommit.current = true;
+      onMoveColumn(columnId, beforeId, afterId);
       return;
     }
 
     const cardId = active.id as number;
     const column = findColumnOfCard(arrangement, cardId);
-    if (!column) return;
+    if (!column) return settle();
 
     const index = column.cards.findIndex((c) => c.id === cardId);
-    const { beforeId, afterId } = neighboursAt(column.cards, index, cardId);
-
     const before = findColumnOfCard(tree, cardId);
     const beforeIndex = before?.cards.findIndex((c) => c.id === cardId) ?? -1;
-    if (before?.id === column.id && beforeIndex === index) return;
+    if (before?.id === column.id && beforeIndex === index) return settle();
 
+    const { beforeId, afterId } = neighboursAt(column.cards, index, cardId);
+    awaitingCommit.current = true;
     onMoveCard(cardId, column.id, beforeId, afterId);
   };
 
@@ -177,11 +233,12 @@ export function BoardView({
   return (
     <DndContext
       sensors={sensors}
-      collisionDetection={closestCorners}
+      collisionDetection={collisionDetection}
       onDragStart={handleDragStart}
       onDragOver={handleDragOver}
       onDragEnd={handleDragEnd}
       onDragCancel={() => {
+        awaitingCommit.current = false;
         setPreview(null);
         setActiveCard(null);
         setActiveColumnId(null);
